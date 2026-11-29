@@ -14,7 +14,11 @@ create table if not exists public.properties (
  price numeric(14,2), carpet_area numeric(10,2), area_unit text not null default 'sq.ft.',
  bedrooms integer, bathrooms integer, description text, image_url text, gallery_urls text[] not null default '{}',
  amenities text[] not null default '{}', possession_status text, rera_id text, map_url text, brochure_url text,
- latitude double precision, longitude double precision, developer_name text, project_highlights text[] not null default '{}', payment_plan text, video_url text, virtual_tour_url text, floor_plans jsonb not null default '[]'::jsonb, configurations jsonb not null default '[]'::jsonb, project_type text not null default 'residential', featured boolean not null default false,
+ latitude double precision, longitude double precision, developer_name text, project_highlights text[] not null default '{}',
+ payment_plan text, video_url text, virtual_tour_url text, floor_plans jsonb not null default '[]'::jsonb,
+ configurations jsonb not null default '[]'::jsonb, project_type text not null default 'residential',
+ developer_logo_url text, project_logo_url text, lifestyle_highlights jsonb not null default '[]'::jsonb,
+ media_assets jsonb not null default '[]'::jsonb, featured boolean not null default false,
  status text not null default 'draft' check (status in ('draft','published','archived')),
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
@@ -85,3 +89,80 @@ grant execute on function public.is_nxt_admin() to anon, authenticated;
 
 -- After creating the admin in Authentication > Users, allow that UUID to manage listings and leads:
 -- insert into public.admin_users(user_id) values ('YOUR-AUTH-USER-UUID');
+
+-- Production migration-history reconciliation (source snapshot).
+-- These definitions reflect the recorded production migrations and are safe to
+-- include in a fresh bootstrap; the versioned files under supabase/migrations
+-- remain the authoritative incremental migration history.
+
+-- 20261124113058_nxt_property_form_schema_sync
+alter table public.properties
+  add column if not exists developer_name text,
+  add column if not exists project_highlights text[] not null default '{}',
+  add column if not exists payment_plan text,
+  add column if not exists video_url text,
+  add column if not exists virtual_tour_url text,
+  add column if not exists floor_plans jsonb not null default '[]'::jsonb,
+  add column if not exists configurations jsonb not null default '[]'::jsonb,
+  add column if not exists project_type text not null default 'residential';
+alter table public.properties drop constraint if exists properties_location_check;
+alter table public.properties add constraint properties_location_check
+  check (location = any (array['Mumbai','Navi Mumbai','Thane','Kalyan','Dombivli','Ambernath','Badlapur','Other MMR']));
+create or replace function public.nxt_set_updated_at()
+returns trigger language plpgsql set search_path = pg_catalog as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+drop trigger if exists nxt_properties_updated_at on public.properties;
+create trigger nxt_properties_updated_at before update on public.properties
+for each row execute function public.nxt_set_updated_at();
+drop trigger if exists nxt_leads_updated_at on public.leads;
+create trigger nxt_leads_updated_at before update on public.leads
+for each row execute function public.nxt_set_updated_at();
+
+-- 20261127180407_listing_media_identity_fields
+alter table public.properties
+  add column if not exists developer_logo_url text,
+  add column if not exists project_logo_url text,
+  add column if not exists lifestyle_highlights jsonb not null default '[]'::jsonb;
+alter table public.properties add column if not exists media_assets jsonb not null default '[]'::jsonb;
+
+-- 20261124144042_add_consent_based_site_analytics
+create table if not exists public.site_events (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null check (event_type in ('page_view','property_view','cta_click')),
+  page_path text not null check (char_length(page_path) <= 500),
+  property_id uuid null,
+  referrer_host text null check (referrer_host is null or char_length(referrer_host) <= 253),
+  utm_source text null check (utm_source is null or char_length(utm_source) <= 200),
+  utm_medium text null check (utm_medium is null or char_length(utm_medium) <= 200),
+  utm_campaign text null check (utm_campaign is null or char_length(utm_campaign) <= 200),
+  device_type text not null default 'unknown' check (device_type in ('desktop','mobile','tablet','unknown')),
+  browser_family text not null default 'Other' check (char_length(browser_family) <= 40),
+  session_id uuid not null,
+  created_at timestamptz not null default now()
+);
+alter table public.site_events enable row level security;
+revoke all on public.site_events from public;
+grant insert on public.site_events to anon, authenticated;
+grant select on public.site_events to authenticated;
+drop policy if exists "Public can submit anonymous analytics events" on public.site_events;
+create policy "Public can submit anonymous analytics events"
+on public.site_events for insert to anon, authenticated
+with check (
+  event_type in ('page_view','property_view','cta_click')
+  and char_length(page_path) <= 500
+  and (referrer_host is null or char_length(referrer_host) <= 253)
+  and (utm_source is null or char_length(utm_source) <= 200)
+  and (utm_medium is null or char_length(utm_medium) <= 200)
+  and (utm_campaign is null or char_length(utm_campaign) <= 200)
+);
+drop policy if exists "NXT admins can read analytics events" on public.site_events;
+create policy "NXT admins can read analytics events"
+on public.site_events for select to authenticated
+using ((select public.is_nxt_admin()));
+create index if not exists site_events_created_at_idx on public.site_events (created_at desc);
+create index if not exists site_events_type_created_at_idx on public.site_events (event_type, created_at desc);
+create index if not exists site_events_property_created_at_idx on public.site_events (property_id, created_at desc);
