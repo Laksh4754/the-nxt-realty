@@ -9,18 +9,86 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const formatPrice = v => v === null || v === undefined || v === '' ? 'Price on request' : `₹${Number(v).toLocaleString('en-IN')}`;
   const bucket = cfg.PROPERTY_IMAGE_BUCKET || 'property-images';
+  const floorPlanBucket = cfg.FLOOR_PLAN_BUCKET || 'floor-plan-private';
+
+  function savedPlanRow(host, plan) {
+    if (!plan || typeof plan.path !== 'string' || !/^floor-plans\/[A-Za-z0-9._/-]+\.pdf$/i.test(plan.path) || plan.path.includes('..')) return;
+    const row = document.createElement('div'); row.className = 'saved-media-row';
+    row.dataset.path = plan.path; row.dataset.thumbnail = typeof plan.thumbnail_url === 'string' ? plan.thumbnail_url : '';
+    row.dataset.visible = plan.visible === false ? 'false' : 'true';
+    const name = document.createElement('input'); name.className = 'plan-name'; name.setAttribute('aria-label', 'Floor plan name');
+    name.value = String(plan.name || plan.path.split('/').pop().replace(/\.pdf$/i, '')).slice(0, 120);
+    const visibility = document.createElement('label'); visibility.className = 'plan-visibility';
+    const check = document.createElement('input'); check.type = 'checkbox'; check.checked = row.dataset.visible === 'true';
+    check.setAttribute('aria-label', 'Show this floor plan on the listing');
+    check.addEventListener('change', () => { row.dataset.visible = String(check.checked); });
+    visibility.append(check, document.createTextNode(' Show on listing'));
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary';
+    remove.textContent = 'Remove from listing'; remove.setAttribute('aria-label', 'Remove floor plan from listing; keep uploaded file');
+    remove.addEventListener('click', () => row.remove());
+    row.append(name, visibility, remove); host.append(row);
+  }
 
   function configRow(c = {}) {
     const row = document.createElement('div'); row.className = 'configuration-row';
-    row.innerHTML = `<label>Configuration<input data-k="label" value="${esc(c.label || '')}" placeholder="e.g. 2 BHK" required></label><label>Carpet area range<input data-k="area" value="${esc(c.area || '')}" placeholder="e.g. 609–733 sq.ft."></label><label>Starting price (INR)<input data-k="price" type="number" min="0" step="1" value="${esc(c.price ?? '')}" placeholder="e.g. 7768000"></label><label>Bedrooms<input data-k="bedrooms" type="number" min="0" step="1" value="${esc(c.bedrooms ?? '')}"></label><button type="button" class="secondary remove-config" aria-label="Remove configuration">Remove</button>`;
+    row.innerHTML = `<div class="configuration-fields"><label>Configuration<input data-k="label" value="${esc(c.label || '')}" placeholder="e.g. 2 BHK" required></label><label>Carpet area range<input data-k="area" value="${esc(c.area || '')}" placeholder="e.g. 609–733 sq.ft."></label><label>Starting price (INR)<input data-k="price" type="number" min="0" step="1" value="${esc(c.price ?? '')}" placeholder="e.g. 7768000"></label><label>Bedrooms<input data-k="bedrooms" type="number" min="0" step="1" value="${esc(c.bedrooms ?? '')}"></label><button type="button" class="secondary remove-config" aria-label="Remove configuration">Remove configuration</button></div><div class="configuration-plan-editor"><label>Original floor-plan PDF<input data-k="floor_plan_files" type="file" accept="application/pdf,.pdf"><small>Choose one PDF · maximum 10 MB. Originals stay private. Remove any listed plan before adding a replacement; removing it from the listing does not delete its file.</small></label><label>Preview image (public)<input data-k="floor_plan_preview" type="file" accept="image/jpeg,image/png,image/webp"><small>Choose one JPG, PNG or WebP image per configuration, maximum 8 MB. This image is public and visible to anyone. Do not upload a confidential or original floor plan here. Choose a new image to replace the current preview.</small></label><div class="saved-media-list" data-existing-plans></div></div>`;
+    const existingPlans = Array.isArray(c.floor_plans) ? c.floor_plans : [];
+    row.dataset.legacyPlans = JSON.stringify(existingPlans.filter(plan => !plan || typeof plan.path !== 'string'));
+    existingPlans.filter(plan => plan && typeof plan.path === 'string').forEach(plan => savedPlanRow(row.querySelector('[data-existing-plans]'), plan));
     row.querySelector('.remove-config').addEventListener('click', () => row.remove());
     $('#configurationRows').append(row);
   }
-  function readConfigurations() {
-    return [...$('#configurationRows').querySelectorAll('.configuration-row')].map(row => {
+  async function readConfigurations(uploadedPaths) {
+    const rows = [...$('#configurationRows').querySelectorAll('.configuration-row')];
+    const configurations = [];
+    for (const row of rows) {
       const v = key => row.querySelector(`[data-k="${key}"]`).value.trim();
-      return { label:v('label'), area:v('area') || null, price:v('price') ? Number(v('price')) : null, bedrooms:v('bedrooms') ? Number(v('bedrooms')) : null };
-    }).filter(c => c.label);
+      const label = v('label');
+      if (!label) continue;
+      const plans = [...row.querySelectorAll('[data-existing-plans] .saved-media-row')].map((plan, sort_order) => ({
+        path: plan.dataset.path, name: plan.querySelector('.plan-name').value.trim().slice(0, 120) || 'Floor plan',
+        type: 'application/pdf', thumbnail_url: plan.dataset.thumbnail || null, visible: plan.dataset.visible === 'true', sort_order
+      }));
+      const files = Array.from(row.querySelector('[data-k="floor_plan_files"]')?.files || []);
+      const previewFile = row.querySelector('[data-k="floor_plan_preview"]')?.files?.[0] || null;
+      if (files.length && plans.length) throw new Error('Remove the existing floor plan from this listing before adding a replacement. Its stored PDF will not be deleted.');
+      if (previewFile) await validatePreviewImage(previewFile);
+      if (previewFile && !plans.length && !files.length) throw new Error('Choose a private floor-plan PDF before uploading its public preview.');
+      for (const file of files) {
+        if (file.type !== 'application/pdf' || !/\.pdf$/i.test(file.name)) throw new Error(`${file.name} is not a PDF.`);
+        if (file.size < 8 || file.size > 10 * 1024 * 1024) throw new Error(`${file.name} must be between 8 bytes and 10 MB.`);
+        if (await file.slice(0, 5).text() !== '%PDF-') throw new Error(`${file.name} does not have a valid PDF header.`);
+        const path = `floor-plans/${crypto.randomUUID()}.pdf`;
+        const { error } = await db.storage.from(floorPlanBucket).upload(path, file, { upsert: false, contentType: 'application/pdf' });
+        if (error) throw error;
+        uploadedPaths.push({ bucket: floorPlanBucket, path });
+        plans.push({ path, name: file.name.replace(/\.pdf$/i, '').slice(0, 120), type: 'application/pdf', thumbnail_url: null, visible: true, sort_order: plans.length });
+      }
+      if (previewFile) {
+        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[previewFile.type];
+        const previewPath = `floor-plan-previews/${crypto.randomUUID()}.${extension}`;
+        const { error: previewError } = await db.storage.from(bucket).upload(previewPath, previewFile, { upsert: false, contentType: previewFile.type });
+        if (previewError) throw previewError;
+        uploadedPaths.push({ bucket, path: previewPath, gallery: false });
+        const { data } = db.storage.from(bucket).getPublicUrl(previewPath);
+        if (!data?.publicUrl) throw new Error('The public preview URL could not be created.');
+        plans.forEach(plan => { plan.thumbnail_url = data.publicUrl; });
+      }
+      if (plans.some(plan => !plan.thumbnail_url)) throw new Error('Choose a public preview image for each floor-plan configuration before saving.');
+      let legacyPlans = [];
+      try { legacyPlans = JSON.parse(row.dataset.legacyPlans || '[]'); } catch { legacyPlans = []; }
+      configurations.push({ label, area: v('area') || null, price: v('price') ? Number(v('price')) : null, bedrooms: v('bedrooms') ? Number(v('bedrooms')) : null, floor_plans: [...legacyPlans, ...plans] });
+    }
+    return configurations;
+  }
+  async function validatePreviewImage(file) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 12 || file.size > 8 * 1024 * 1024) throw new Error(`${file.name} must be a JPG, PNG or WebP image, 12 bytes to 8 MB.`);
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const starts = bytes => bytes.every((byte, index) => header[index] === byte);
+    const valid = file.type === 'image/jpeg' ? starts([0xff, 0xd8, 0xff])
+      : file.type === 'image/png' ? starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      : starts([0x52, 0x49, 0x46, 0x46]) && [0x57, 0x45, 0x42, 0x50].every((byte, index) => header[8 + index] === byte);
+    if (!valid) throw new Error(`${file.name} does not match its declared image type.`);
   }
   function setConfigurations(items, legacy = {}) { $('#configurationRows').innerHTML = ''; const rows = Array.isArray(items) && items.length ? items : (legacy.property_type ? [{label:legacy.property_type, area:legacy.carpet_area ? `${legacy.carpet_area} ${legacy.area_unit || 'sq.ft.'}` : '', price:legacy.price, bedrooms:legacy.bedrooms}] : [{}]); rows.forEach(configRow); }
 
@@ -82,7 +150,7 @@
   function openEditor(p) {
     form.reset(); editing = p || null; form.classList.remove('hidden'); $('#editorTitle').textContent = p ? 'Edit project' : 'Add a project';
     setField('id', p?.id); ['project_name','title','developer_name','project_type','location','locality','listing_type','possession_status','rera_id','price','description','payment_plan','image_url','brochure_url','video_url','virtual_tour_url','map_url','latitude','longitude','status'].forEach(k => setField(k, p?.[k]));
-    setField('highlights_text', (p?.project_highlights || []).join('\n')); setField('amenities_text', (p?.amenities || []).join(', ')); setField('floor_plans_text', (p?.floor_plans || []).map(x => typeof x === 'string' ? x : x.url).filter(Boolean).join('\n'));
+    setField('highlights_text', (p?.project_highlights || []).join('\n')); setField('amenities_text', (p?.amenities || []).join(', '));
     form.elements.featured.checked = !!p?.featured; setConfigurations(p?.configurations || [], p || {}); form.scrollIntoView({behavior:'smooth', block:'start'});
   }
   function validHttpUrl(value, label) { if (!value) return null; let u; try { u = new URL(value); } catch { throw new Error(`${label} must be a valid URL.`); } if (!['http:','https:'].includes(u.protocol)) throw new Error(`${label} must start with http:// or https://.`); return u.href; }
@@ -118,24 +186,26 @@
         if (file.size>8*1024*1024) throw new Error(`${file.name} is larger than 8 MB.`);
         const ext=(file.name.split('.').pop() || 'jpg').toLowerCase(), path=`${crypto.randomUUID()}.${ext}`;
         const {error:upErr}=await db.storage.from(bucket).upload(path,file,{upsert:false,contentType:file.type}); if (upErr) throw upErr;
-        uploadedPaths.push(path); const {data}=db.storage.from(bucket).getPublicUrl(path); if (data?.publicUrl) uploadedPaths[uploadedPaths.length-1]={path,url:data.publicUrl};
+        const {data}=db.storage.from(bucket).getPublicUrl(path); uploadedPaths.push({bucket,path,url:data?.publicUrl || null,gallery:true});
       }
-      const newUrls=uploadedPaths.map(x => typeof x === 'string' ? null : x.url).filter(Boolean);
+      const newUrls=uploadedPaths.filter(x => x.bucket === bucket && x.gallery).map(x => x.url).filter(Boolean);
       const galleryUrls=newUrls.length ? [...oldGallery,...newUrls] : oldGallery;
       if (!imageUrl) imageUrl=galleryUrls[0] || null;
-      const configurations=readConfigurations();
+      const configurations=await readConfigurations(uploadedPaths);
       if (!configurations.length) throw new Error('Add at least one property configuration.');
       const primary=configurations[0];
       const amenities=f.get('amenities_text').split(',').map(x=>x.trim()).filter(Boolean);
       const highlights=f.get('highlights_text').split('\n').map(x=>x.trim()).filter(Boolean);
-      const floorPlans=f.get('floor_plans_text').split('\n').map(x=>x.trim()).filter(Boolean).map(url=>({url:validHttpUrl(url,'Floor plan URL')}));
-      const payload={project_name:f.get('project_name').trim(),title:f.get('title').trim()||f.get('project_name').trim(),developer_name:f.get('developer_name')||null,project_type:f.get('project_type')||'residential',location:f.get('location'),locality:f.get('locality')||null,listing_type:f.get('listing_type'),property_type:primary.label,price:f.get('price')?Number(f.get('price')):(primary.price??null),carpet_area:null,area_unit:'sq.ft.',bedrooms:primary.bedrooms??null,bathrooms:null,image_url:validHttpUrl(imageUrl,'Main image URL'),gallery_urls:galleryUrls,description:f.get('description')||null,status:f.get('status'),featured:form.elements.featured.checked,amenities,project_highlights:highlights,payment_plan:f.get('payment_plan')||null,video_url:validHttpUrl(f.get('video_url'),'Video URL'),virtual_tour_url:validHttpUrl(f.get('virtual_tour_url'),'Virtual tour URL'),floor_plans:floorPlans,configurations,possession_status:f.get('possession_status')||null,rera_id:f.get('rera_id')||null,map_url:validHttpUrl(f.get('map_url'),'Google Maps URL'),brochure_url:validHttpUrl(f.get('brochure_url'),'Brochure URL'),latitude:f.get('latitude')?Number(f.get('latitude')):null,longitude:f.get('longitude')?Number(f.get('longitude')):null};
+      const payload={project_name:f.get('project_name').trim(),title:f.get('title').trim()||f.get('project_name').trim(),developer_name:f.get('developer_name')||null,project_type:f.get('project_type')||'residential',location:f.get('location'),locality:f.get('locality')||null,listing_type:f.get('listing_type'),property_type:primary.label,price:f.get('price')?Number(f.get('price')):(primary.price??null),carpet_area:null,area_unit:'sq.ft.',bedrooms:primary.bedrooms??null,bathrooms:null,image_url:validHttpUrl(imageUrl,'Main image URL'),gallery_urls:galleryUrls,description:f.get('description')||null,status:f.get('status'),featured:form.elements.featured.checked,amenities,project_highlights:highlights,payment_plan:f.get('payment_plan')||null,video_url:validHttpUrl(f.get('video_url'),'Video URL'),virtual_tour_url:validHttpUrl(f.get('virtual_tour_url'),'Virtual tour URL'),floor_plans:Array.isArray(editing?.floor_plans)?editing.floor_plans:[],configurations,possession_status:f.get('possession_status')||null,rera_id:f.get('rera_id')||null,map_url:validHttpUrl(f.get('map_url'),'Google Maps URL'),brochure_url:validHttpUrl(f.get('brochure_url'),'Brochure URL'),latitude:f.get('latitude')?Number(f.get('latitude')):null,longitude:f.get('longitude')?Number(f.get('longitude')):null};
       const result=id ? await db.from('properties').update(payload).eq('id',id) : await db.from('properties').insert(payload);
       if (result.error) throw result.error;
       say('#saveMessage','Project saved successfully.'); form.classList.add('hidden'); editing=null; await loadList(); say('#adminMessage','Project saved.');
     } catch(err) {
       // If the DB save failed after uploads, clean up those new objects to avoid orphaned files.
-      const paths=uploadedPaths.map(x=>typeof x==='string'?x:x.path).filter(Boolean); if (paths.length) await db.storage.from(bucket).remove(paths);
+      for (const storageBucket of new Set(uploadedPaths.map(x=>x.bucket))) {
+        const paths=uploadedPaths.filter(x=>x.bucket===storageBucket).map(x=>x.path).filter(Boolean);
+        if (paths.length) await db.storage.from(storageBucket).remove(paths);
+      }
       say('#saveMessage',err.message || 'Could not save project.');
     } finally { button.disabled=false; button.textContent='Save project'; }
   });

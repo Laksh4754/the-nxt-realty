@@ -36,9 +36,17 @@ create table if not exists public.leads (
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 
-create or replace function public.is_nxt_admin() returns boolean language sql stable security definer set search_path=public as $$
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to authenticated;
+create or replace function private.is_nxt_admin() returns boolean language sql stable security definer set search_path=pg_catalog as $$
  select exists(select 1 from public.admin_users where user_id=(select auth.uid()));
 $$;
+revoke all on function private.is_nxt_admin() from public, anon, authenticated;
+grant execute on function private.is_nxt_admin() to authenticated;
+create or replace function public.is_nxt_admin() returns boolean language sql stable security invoker set search_path=pg_catalog as $$ select private.is_nxt_admin(); $$;
+revoke all on function public.is_nxt_admin() from public, anon;
+grant execute on function public.is_nxt_admin() to authenticated;
 alter table public.admin_users enable row level security;
 alter table public.properties enable row level security;
 alter table public.leads enable row level security;
@@ -46,13 +54,26 @@ alter table public.leads enable row level security;
 drop policy if exists "Admins can view admin list" on public.admin_users;
 create policy "Admins can view admin list" on public.admin_users for select to authenticated using (public.is_nxt_admin());
 drop policy if exists "Public can view published properties" on public.properties;
-create policy "Public can view published properties" on public.properties for select to anon,authenticated using(status='published' or public.is_nxt_admin());
+drop policy if exists "Admins can view all properties" on public.properties;
+create policy "Public can view published properties" on public.properties for select to anon using(status='published');
+create policy "Authenticated can view published properties" on public.properties for select to authenticated using(status='published' or public.is_nxt_admin());
 drop policy if exists "Admins can insert properties" on public.properties;
 create policy "Admins can insert properties" on public.properties for insert to authenticated with check(public.is_nxt_admin());
 drop policy if exists "Admins can update properties" on public.properties;
 create policy "Admins can update properties" on public.properties for update to authenticated using(public.is_nxt_admin()) with check(public.is_nxt_admin());
 drop policy if exists "Admins can delete properties" on public.properties;
 create policy "Admins can delete properties" on public.properties for delete to authenticated using(public.is_nxt_admin());
+
+-- Keep legacy permanent floor-plan URLs out of public property-detail API responses.
+-- The owner-privileged barrier view exposes only explicitly selected published fields.
+create or replace view public.published_property_details with (security_barrier=true,security_invoker=false) as
+select p.id,p.title,p.project_name,p.location,p.locality,p.listing_type,p.property_type,p.price,p.carpet_area,p.area_unit,p.bedrooms,p.bathrooms,p.description,p.image_url,p.gallery_urls,p.amenities,p.possession_status,p.rera_id,p.map_url,p.brochure_url,p.latitude,p.longitude,p.developer_name,p.project_highlights,p.payment_plan,p.video_url,p.virtual_tour_url,
+ coalesce((select jsonb_agg((c.value - 'floor_plans') || jsonb_build_object('floor_plans',coalesce((select jsonb_agg(fp.value - 'url') from jsonb_array_elements(case when jsonb_typeof(c.value->'floor_plans')='array' then c.value->'floor_plans' else '[]'::jsonb end) as fp(value) where fp.value->>'type'='application/pdf' and fp.value->>'path' ~ '^floor-plans/[A-Za-z0-9._/-]+[.]pdf$' and position('..' in fp.value->>'path')=0),'[]'::jsonb))) from jsonb_array_elements(coalesce(p.configurations,'[]'::jsonb)) as c(value)),'[]'::jsonb) as configurations,
+ p.project_type,p.featured,p.status,p.created_at,p.updated_at
+from public.properties p where p.status='published';
+grant select on public.published_property_details to anon,authenticated;
+revoke select on public.properties from public,anon;
+grant select on public.properties to authenticated;
 -- Website visitors can submit enquiries only. They cannot read or edit leads.
 drop policy if exists "Public can submit consented leads" on public.leads;
 create policy "Public can submit consented leads" on public.leads for insert to anon,authenticated with check(consent=true);
@@ -65,7 +86,6 @@ create policy "Admins can delete leads" on public.leads for delete to authentica
 
 insert into storage.buckets(id,name,public) values('property-images','property-images',true) on conflict(id) do update set public=true;
 drop policy if exists "Anyone can view NXT property images" on storage.objects;
-create policy "Anyone can view NXT property images" on storage.objects for select to anon,authenticated using(bucket_id='property-images');
 drop policy if exists "NXT admins can upload property images" on storage.objects;
 create policy "NXT admins can upload property images" on storage.objects for insert to authenticated with check(bucket_id='property-images' and public.is_nxt_admin());
 drop policy if exists "NXT admins can update property images" on storage.objects;
@@ -76,12 +96,11 @@ create policy "NXT admins can delete property images" on storage.objects for del
 
 -- Explicit API grants. Row Level Security policies above remain the access-control boundary.
 grant usage on schema public to anon, authenticated;
-grant select on public.properties to anon, authenticated;
 grant insert, select, update, delete on public.properties to authenticated;
 grant insert on public.leads to anon, authenticated;
 grant select, update, delete on public.leads to authenticated;
 grant select on public.admin_users to authenticated;
-grant execute on function public.is_nxt_admin() to anon, authenticated;
+grant execute on function public.is_nxt_admin() to authenticated;
 
 -- After creating the admin in Authentication > Users, allow that UUID to manage listings and leads:
 -- insert into public.admin_users(user_id) values ('YOUR-AUTH-USER-UUID');

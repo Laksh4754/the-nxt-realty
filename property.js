@@ -46,13 +46,23 @@
   const resourceAction = (url, label) => url
     ? `<button class="btn btn-outline resource-access-btn" type="button" data-resource-url="${esc(url)}" data-resource-label="${esc(label)}">${esc(label)} ↗</button>`
     : '';
+  const safePlanPath = path => typeof path === 'string' && /^floor-plans\/[A-Za-z0-9._/-]+\.pdf$/i.test(path) && !path.includes('..') && !path.includes('\\');
+  const safePreview = value => {
+    const url = safeUrl(value);
+    if (!url) return null;
+    try { const parsed = new URL(url), projectOrigin = cfg.SUPABASE_URL ? new URL(cfg.SUPABASE_URL).origin : null; return parsed.origin === projectOrigin && parsed.pathname.includes('/storage/v1/object/public/property-images/floor-plan-previews/') ? url : null; }
+    catch { return null; }
+  };
 
   function render(p) {
     const images = [...new Set([...(Array.isArray(p.gallery_urls) ? p.gallery_urls : []), p.image_url].map(safeUrl).filter(Boolean))].slice(0, 8);
     const configs = Array.isArray(p.configurations) ? p.configurations : [];
     const amenities = Array.isArray(p.amenities) ? p.amenities : [];
     const highlights = Array.isArray(p.project_highlights) ? p.project_highlights : [];
-    const plans = Array.isArray(p.floor_plans) ? p.floor_plans : [];
+    // Legacy project-level public floor-plan URLs are intentionally ignored.
+    const plans = configs.flatMap(configuration => (Array.isArray(configuration.floor_plans) ? configuration.floor_plans : [])
+      .filter(plan => plan && plan.type === 'application/pdf' && plan.visible !== false && safePlanPath(plan.path))
+      .map(plan => ({ ...plan, configuration: configuration.label || 'Configuration' })));
     const map = safeUrl(p.map_url) || (p.latitude !== null && p.latitude !== undefined && p.longitude !== null && p.longitude !== undefined && Number.isFinite(Number(p.latitude)) && Number.isFinite(Number(p.longitude)) ? `https://www.google.com/maps?q=${encodeURIComponent(p.latitude)},${encodeURIComponent(p.longitude)}` : null);
     const brochure = safeUrl(p.brochure_url), video = safeUrl(p.video_url), tour = safeUrl(p.virtual_tour_url);
     const propertyName = p.project_name || p.title || 'Property';
@@ -72,28 +82,38 @@
       ${configs.length ? `<h2>Configurations & pricing</h2><div class="configuration-cards">${configs.map(c => `<article class="configuration-card"><span>${esc(c.label || 'Configuration')}</span><strong>${c.price ? money(c.price) : 'Price on request'}</strong><small>${esc(c.area || 'Area on request')}${c.bedrooms ? ` · ${esc(c.bedrooms)} bedrooms` : ''}</small><a href="${waLink({ ...p, project_name: `${p.project_name || p.title} ${c.label || ''}` })}" target="_blank" rel="noopener">Enquire for this configuration ↗</a></article>`).join('')}</div>` : `<h2>Property details</h2><div class="detail-spec-grid"><div><small>Configuration</small><strong>${esc(p.property_type || 'Contact for details')}</strong></div><div><small>Carpet area</small><strong>${esc(p.carpet_area ? `${p.carpet_area} ${p.area_unit || 'sq.ft.'}` : 'On request')}</strong></div><div><small>Asking price</small><strong>${money(p.price)}</strong></div></div>`}
       ${amenities.length ? `<h2>Amenities & lifestyle</h2><div class="amenity-list">${amenities.map(a => `<span>${esc(a)}</span>`).join('')}</div>` : ''}
       ${p.payment_plan ? `<h2>Payment plan</h2><p>${esc(p.payment_plan)}</p>` : ''}
-      ${plans.some(x => safeUrl(typeof x === 'string' ? x : x.url)) ? `<h2>Floor plans</h2><div class="project-link-list">${plans.map((x, i) => resourceAction(safeUrl(typeof x === 'string' ? x : x.url), `View floor plan ${i + 1}`)).join('')}</div>` : ''}
+      ${plans.length ? `<h2>Floor plans</h2><div class="floor-plan-grid">${plans.map((plan, i) => { const preview = safePreview(plan.thumbnail_url); return `<article class="floor-plan-card"><div class="floor-plan-preview">${preview ? `<img class="floor-plan-preview-thumb" src="${esc(preview)}" alt="" aria-hidden="true">` : '<div class="plan-blur-art" aria-hidden="true"><i></i><i></i><i></i></div>'}<span class="plan-preview-overlay">FLOOR PLAN PREVIEW</span></div><div class="floor-plan-caption"><div><strong>${esc(plan.name || `Floor plan ${i + 1}`)}</strong><small>${esc(plan.configuration)}</small></div><button class="view-floor-plan" type="button" data-plan-path="${esc(plan.path)}" data-plan-name="${esc(plan.name || `Floor plan ${i + 1}`)}" data-plan-config="${esc(plan.configuration)}">View Floor Plan</button></div></article>`; }).join('')}</div>` : ''}
       ${video || tour ? `<h2>Explore the project</h2><div class="project-link-list">${resourceAction(video, 'Watch project video')}${resourceAction(tour, 'Open virtual tour')}</div>` : ''}
       ${brochure ? `<h2>Project brochure</h2><div class="project-link-list">${resourceAction(brochure, 'Download brochure')}</div>` : ''}
       ${map ? `<h2>Location & connectivity</h2><div class="project-link-list">${resourceAction(map, 'View project location on Google Maps')}</div>` : ''}
       <p class="detail-disclaimer">Prices, availability, carpet areas, amenities, possession dates, approvals and RERA details are subject to verification and change. Please independently verify all information before making a decision.</p></div>
       <aside class="detail-enquire"><h3>Interested in this project?</h3><p>Speak with our team or request a site visit.</p><a class="btn btn-gold" target="_blank" rel="noopener" href="${waLink(p)}">Enquire on WhatsApp ↗</a><a class="btn btn-navy" href="index.html#contact">Request a callback</a>${p.rera_id ? `<small class="rera-note">RERA: ${esc(p.rera_id)}</small>` : ''}</aside></section>
-      <dialog class="resource-gate-dialog" id="resourceGateDialog" aria-labelledby="resourceGateTitle"><form id="resourceGateForm" class="resource-gate-form"><button class="resource-gate-close" type="button" aria-label="Close dialog">×</button><p class="eyebrow">PROJECT INFORMATION</p><h2 id="resourceGateTitle">Access project details</h2><p class="resource-gate-copy">Please share your details and agree to be contacted by The NXT Realty to access <strong id="resourceGateLabel">this resource</strong>.</p><label>Your name <input name="name" autocomplete="name" required maxlength="120" placeholder="Enter your name"></label><label>Phone number <input name="phone" type="tel" inputmode="tel" autocomplete="tel" required pattern="[+0-9()\\s-]{8,18}" maxlength="18" placeholder="+91 98765 43210"></label><label class="resource-gate-consent"><input name="consent" type="checkbox" required> I agree that The NXT Realty may use my details to respond to this request.</label><p class="resource-gate-note" id="resourceGateNote" role="status" aria-live="polite"></p><button class="btn btn-gold resource-gate-submit" type="submit">Submit & access resource ↗</button></form></dialog>`;
+      <dialog class="resource-gate-dialog" id="resourceGateDialog" aria-labelledby="resourceGateTitle"><form id="resourceGateForm" class="resource-gate-form"><button class="resource-gate-close" type="button" aria-label="Close dialog">×</button><p class="eyebrow">PROJECT INFORMATION</p><h2 id="resourceGateTitle">Access project details</h2><p class="resource-gate-copy">Please share your details and agree to be contacted by The NXT Realty to access <strong id="resourceGateLabel">this resource</strong>.</p><label>Your name <input name="name" autocomplete="name" required maxlength="120" placeholder="Enter your name"></label><label>Phone number <input name="phone" type="tel" inputmode="tel" autocomplete="tel" required pattern="[+0-9()\\s-]{8,18}" maxlength="18" placeholder="+91 98765 43210"></label><label class="resource-gate-consent"><input name="consent" type="checkbox" required> I agree that The NXT Realty may use my details to respond to this request.</label><p class="resource-gate-note" id="resourceGateNote" role="status" aria-live="polite"></p><div id="floorPlanResultActions" class="floor-plan-result-actions"></div><button class="btn btn-gold resource-gate-submit" type="submit">Submit & access resource ↗</button></form></dialog>`;
 
     const gate = root.querySelector('#resourceGateDialog');
     const gateForm = root.querySelector('#resourceGateForm');
     const gateNote = root.querySelector('#resourceGateNote');
     const gateLabel = root.querySelector('#resourceGateLabel');
     let pendingResource = null;
+    root.querySelectorAll('.view-floor-plan').forEach(button => button.addEventListener('click', () => {
+      if (!safePlanPath(button.dataset.planPath)) return;
+      pendingResource = { privatePlan: true, path: button.dataset.planPath, name: button.dataset.planName, configuration: button.dataset.planConfig, label: `${button.dataset.planName} (${button.dataset.planConfig})`, idempotencyKey: crypto.randomUUID() };
+      gateLabel.textContent = pendingResource.label;
+      gateNote.textContent = '';
+      root.querySelector('#floorPlanResultActions').replaceChildren();
+      gateForm.reset(); gateForm.querySelector('[type="submit"]').hidden = false; gate.showModal();
+    }));
     root.querySelectorAll('.resource-access-btn').forEach(button => button.addEventListener('click', () => {
       pendingResource = { url: button.dataset.resourceUrl, label: button.dataset.resourceLabel || 'this resource' };
       gateLabel.textContent = pendingResource.label;
       gateNote.textContent = '';
       gateForm.reset();
+      gateForm.querySelector('[type="submit"]').hidden = false;
       gate.showModal();
     }));
     root.querySelector('.resource-gate-close')?.addEventListener('click', () => gate.close());
-    gate?.addEventListener('click', event => { if (event.target === gate) gate.close(); });
+    gate?.addEventListener('cancel', event => { if (gateForm.querySelector('[type="submit"]').disabled) event.preventDefault(); });
+    gate?.addEventListener('click', event => { if (event.target === gate && !gateForm.querySelector('[type="submit"]').disabled) gate.close(); });
     gateForm?.addEventListener('submit', async event => {
       event.preventDefault();
       if (!pendingResource || !gateForm.reportValidity()) return;
@@ -102,11 +122,29 @@
       if (!db) { gateNote.textContent = 'We cannot verify your request right now. Please try again later.'; return; }
       const name = String(fd.get('name') || '').trim(), phone = String(fd.get('phone') || '').trim();
       if (!name || !phone) return;
-      const popup = window.open('about:blank', '_blank');
       const submit = gateForm.querySelector('[type="submit"]');
       submit.disabled = true;
+      root.querySelector('.resource-gate-close').disabled = true;
       gateNote.textContent = 'Saving your request securely…';
+      let reservedDownloadWindow = null;
       try {
+        if (pendingResource.privatePlan) {
+          // Reserve a browser window while the submit still has a user gesture.
+          reservedDownloadWindow = window.open('about:blank', '_blank');
+          const { data, error } = await db.functions.invoke('floor-plan-access', { body: { property_id: p.id, plan_path: pendingResource.path, configuration: pendingResource.configuration, name, phone, consent: true, idempotency_key: pendingResource.idempotencyKey } });
+          if (error || !data?.signed_url) throw error || new Error('The download link was not returned.');
+          const actions = root.querySelector('#floorPlanResultActions');
+          const download = document.createElement('a'); download.href = data.signed_url; download.download = ''; download.rel = 'noopener'; download.className = 'floor-plan-download'; download.textContent = 'Download Floor Plan'; actions.append(download);
+          if (wa) { const message = `Hello The NXT Realty, I requested the ${pendingResource.name} for ${pendingResource.configuration} at ${p.project_name || p.title || 'this project'}. Please share more details.`; const handoff = document.createElement('a'); handoff.href = `https://wa.me/${wa}?text=${encodeURIComponent(message)}`; handoff.target = '_blank'; handoff.rel = 'noopener'; handoff.className = 'floor-plan-whatsapp'; handoff.textContent = 'Continue on WhatsApp (optional) ↗'; actions.append(handoff); }
+          gateNote.textContent = 'Thank you. Your request is saved. Your download should begin automatically; use the backup button if it does not.';
+          if (reservedDownloadWindow && !reservedDownloadWindow.closed) {
+            reservedDownloadWindow.location.href = data.signed_url;
+            reservedDownloadWindow = null;
+          }
+          submit.hidden = true;
+          return;
+        }
+        reservedDownloadWindow = window.open('about:blank', '_blank');
         const { error } = await db.from('leads').insert({
           name, phone, requirement: 'Project information',
           preferred_location: p.locality || p.location || null,
@@ -115,7 +153,7 @@
         });
         if (error) throw error;
         gateNote.textContent = 'Thank you. Your details are saved. Opening the requested resource…';
-        if (popup) { popup.location.href = pendingResource.url; gate.close(); }
+        if (reservedDownloadWindow && !reservedDownloadWindow.closed) { reservedDownloadWindow.location.href = pendingResource.url; reservedDownloadWindow = null; gate.close(); }
         else {
           const link = document.createElement('a');
           link.href = pendingResource.url; link.target = '_blank'; link.rel = 'noopener';
@@ -123,10 +161,10 @@
           gateNote.append(' ', link);
         }
       } catch (error) {
-        if (popup) popup.close();
+        if (reservedDownloadWindow && !reservedDownloadWindow.closed) reservedDownloadWindow.close();
         console.error('Resource access lead failed', error);
         gateNote.textContent = 'We could not save your details. Please try again; the resource has not been opened.';
-      } finally { submit.disabled = false; }
+      } finally { submit.disabled = false; root.querySelector('.resource-gate-close').disabled = false; }
     });
   }
 
@@ -134,7 +172,7 @@
     if (!id) { root.textContent = 'No property was selected.'; return; }
     if (!db) { root.textContent = 'Project details are temporarily unavailable. Please contact The NXT Realty.'; return; }
     try {
-      const { data: p, error } = await db.from('properties').select('*').eq('id', id).eq('status', 'published').single();
+      const { data: p, error } = await db.from('published_property_details').select('*').eq('id', id).eq('status', 'published').single();
       if (error || !p) { root.textContent = 'This project is unavailable or has been removed.'; return; }
       render(p);
     } catch (e) { console.error('Project load failed', e); root.textContent = 'We could not load this project. Please try again later.'; }
