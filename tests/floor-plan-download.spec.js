@@ -30,13 +30,13 @@ const listing = {
   gallery_urls: [], image_url: null, amenities: [], project_highlights: []
 };
 
-async function prepare(page, result = { data: { signed_url: `${stagingUrl}/storage/v1/object/sign/floor-plan-private/${planPath}?token=synthetic`, expires_in: 300 }, error: null }) {
+async function prepare(page, result = { data: { signed_url: `${stagingUrl}/storage/v1/object/sign/floor-plan-private/${planPath}?token=synthetic`, expires_in: 300 }, error: null }, property = listing) {
   const signedRequests = [];
   await page.addInitScript(({ result }) => { window.__floorFunctionResult = result; }, { result });
   await page.route('**/config.js', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: `window.NXT_CONFIG={SUPABASE_URL:${JSON.stringify(stagingUrl)},SUPABASE_ANON_KEY:'synthetic-publishable-key',WHATSAPP_NUMBER:'919999999999'};` }));
   await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({
     status: 200, contentType: 'application/javascript',
-    body: `window.supabase={createClient:()=>({from:()=>({select(){return this},eq(){return this},single:async()=>({data:${JSON.stringify(listing)},error:null})}),functions:{invoke:async(name,options)=>{window.__functionCalls=window.__functionCalls||[];window.__functionCalls.push({name,body:options.body});if(window.__invokeDelay)await new Promise(resolve=>setTimeout(resolve,window.__invokeDelay));const responses=window.__functionResponses||[];return responses.length?responses.shift():window.__floorFunctionResult}}})};`
+    body: `window.supabase={createClient:()=>({from:()=>({select(){return this},eq(){return this},single:async()=>({data:${JSON.stringify(property)},error:null})}),functions:{invoke:async(name,options)=>{window.__functionCalls=window.__functionCalls||[];window.__functionCalls.push({name,body:options.body});if(window.__invokeDelay)await new Promise(resolve=>setTimeout(resolve,window.__invokeDelay));const responses=window.__functionResponses||[];return responses.length?responses.shift():window.__floorFunctionResult}}})};`
   }));
   await page.context().route(`${stagingUrl}/storage/v1/object/sign/floor-plan-private/**`, async route => { signedRequests.push(route.request().url()); await route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'content-disposition': 'attachment; filename="synthetic-plan.pdf"' }, body: syntheticPdf() }); });
   await page.route(`${stagingUrl}/storage/v1/object/public/property-images/**`, route => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
@@ -259,4 +259,73 @@ test('rejects preview images with a mismatched signature or a size over 8 MB bef
   await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.locator('#saveMessage')).toContainText(/12 bytes to 8 MB/i);
   expect(await page.evaluate(() => window.__uploads)).toHaveLength(0);
+});
+
+
+test('clears previous floor-plan actions when opening a different resource dialog', async ({ page }) => {
+  await prepare(page, undefined, { ...listing, brochure_url: 'https://example.test/brochure.pdf' });
+  await page.getByRole('button', { name: 'View Floor Plan' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Your name').fill('Synthetic Visitor');
+  await dialog.getByLabel('Phone number').fill('+919876543210');
+  await dialog.getByLabel(/I agree/).check();
+  const popupPromise = page.waitForEvent('popup');
+  const downloadPromise = (async () => { const popup = await popupPromise; return popup.waitForEvent('download'); })();
+  await dialog.getByRole('button', { name: /Submit/ }).click();
+  await downloadPromise;
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Download brochure' }).click();
+  await expect(dialog.locator('#floorPlanResultActions a')).toHaveCount(0);
+});
+
+test('shows a truthful backup instruction when the browser blocks the automatic download', async ({ page }) => {
+  await prepare(page);
+  await page.evaluate(() => { window.open = () => null; });
+  await page.getByRole('button', { name: 'View Floor Plan' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Your name').fill('Synthetic Visitor');
+  await dialog.getByLabel('Phone number').fill('+919876543210');
+  await dialog.getByLabel(/I agree/).check();
+  await dialog.getByRole('button', { name: /Submit/ }).click();
+  await expect(dialog.getByText(/browser blocked the automatic download/i)).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Download Floor Plan' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Refresh download link' })).toBeVisible();
+});
+
+test('refreshes an expired backup URL with the same idempotency key', async ({ page }) => {
+  await prepare(page);
+  await page.evaluate(({ stagingUrl, planPath }) => {
+    window.__functionResponses = [
+      window.__floorFunctionResult,
+      { data: { signed_url: `${stagingUrl}/storage/v1/object/sign/floor-plan-private/${planPath}?token=refreshed`, expires_in: 300 }, error: null }
+    ];
+  }, { stagingUrl, planPath });
+  await page.getByRole('button', { name: 'View Floor Plan' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Your name').fill('Synthetic Visitor');
+  await dialog.getByLabel('Phone number').fill('+919876543210');
+  await dialog.getByLabel(/I agree/).check();
+  const firstPopup = page.waitForEvent('popup');
+  const firstDownload = (async () => { const popup = await firstPopup; return popup.waitForEvent('download'); })();
+  await dialog.getByRole('button', { name: /Submit/ }).click();
+  await firstDownload;
+  const firstRequest = await page.evaluate(() => window.__functionCalls[0]);
+  const secondPopup = page.waitForEvent('popup');
+  const secondDownload = (async () => { const popup = await secondPopup; return popup.waitForEvent('download'); })();
+  await dialog.getByRole('button', { name: 'Refresh download link' }).click();
+  await secondDownload;
+  const secondRequest = await page.evaluate(() => window.__functionCalls[1]);
+  expect(secondRequest.body.idempotency_key).toBe(firstRequest.body.idempotency_key);
+  await expect(dialog.getByRole('link', { name: 'Download Floor Plan' })).toHaveAttribute('href', /token=refreshed/);
+});
+
+test('preserves legacy and hidden plans without previews when saving listing edits', async ({ page }) => {
+  const legacy = { path: 'floor-plans/legacy.jpg', name: 'Legacy record', visible: true };
+  const hidden = { path: 'floor-plans/hidden.pdf', name: 'Hidden plan', type: 'application/pdf', visible: false, thumbnail_url: null };
+  await prepareAdmin(page, previewProperty([legacy, hidden]));
+  await page.locator('input[name="project_name"]').fill('Updated Synthetic Property');
+  await page.getByRole('button', { name: 'Save project' }).click();
+  await expect(page.locator('#saveMessage')).toContainText('Project saved successfully.');
+  const saved = await page.evaluate(() => window.__propertyWrites.at(-1).configurations[0].floor_plans);
+  expect(saved).toEqual(expect.arrayContaining([legacy, hidden]));
 });
