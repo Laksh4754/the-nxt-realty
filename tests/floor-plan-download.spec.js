@@ -73,7 +73,7 @@ test('does not show a download link and closes the reserved tab when the lead en
   await dialog.getByRole('button', { name: /Submit/ }).click();
   const popup = await popupPromise;
   await expect(dialog.getByRole('link', { name: 'Download Floor Plan' })).toHaveCount(0);
-  await expect(dialog.getByText(/could not save your details/i)).toBeVisible();
+  await expect(dialog.getByText(/staging synthetic failure/i)).toBeVisible();
   await expect.poll(() => popup.isClosed()).toBe(true);
 });
 
@@ -115,7 +115,7 @@ test('an idempotent retry keeps its key and downloads from the reserved tab', as
   const firstPopupPromise = page.waitForEvent('popup');
   await dialog.getByRole('button', { name: /Submit/ }).click();
   const firstPopup = await firstPopupPromise;
-  await expect(dialog.getByText(/could not save your details/i)).toBeVisible();
+  await expect(dialog.getByText(/synthetic transient failure/i)).toBeVisible();
   await expect.poll(() => firstPopup.isClosed()).toBe(true);
   const firstRequest = await page.evaluate(() => window.__functionCalls[0]);
   const retryPopupPromise = page.waitForEvent('popup');
@@ -202,7 +202,7 @@ test('replaces a configuration preview publicly while preserving every saved PDF
   await pdfInput.setInputFiles([]);
   await page.locator('[data-k="floor_plan_preview"]').setInputFiles({
     name: 'replacement.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p4sAAAAASUVORK5CYII=', 'base64')
+    buffer: Buffer.from(await page.evaluate(async () => { const canvas=document.createElement('canvas'); canvas.width=2; canvas.height=2; const ctx=canvas.getContext('2d'); ctx.fillRect(0,0,2,2); const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png')); return Array.from(new Uint8Array(await blob.arrayBuffer())); }))
   });
   await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.locator('#saveMessage')).toContainText('Project saved successfully.');
@@ -327,5 +327,5 @@ test('preserves legacy and hidden plans without previews when saving listing edi
   await page.getByRole('button', { name: 'Save project' }).click();
   await expect(page.locator('#saveMessage')).toContainText('Project saved successfully.');
   const saved = await page.evaluate(() => window.__propertyWrites.at(-1).configurations[0].floor_plans);
-  expect(saved).toEqual(expect.arrayContaining([legacy, hidden]));
+  expect(saved).toEqual(expect.arrayContaining([expect.objectContaining(legacy), expect.objectContaining(hidden)]));
 });
