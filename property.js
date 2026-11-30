@@ -147,6 +147,7 @@
             throw new Error(message);
           }
           const actions = root.querySelector('#floorPlanResultActions');
+          actions.replaceChildren();
           const download = document.createElement('a'); download.href = data.signed_url; download.download = ''; download.rel = 'noopener'; download.className = 'floor-plan-download'; download.textContent = 'Download Floor Plan'; actions.append(download);
           if (wa) { const message = `Hello The NXT Realty, I requested the ${pendingResource.name} for ${pendingResource.configuration} at ${p.project_name || p.title || 'this project'}. Please share more details.`; const handoff = document.createElement('a'); handoff.href = `https://wa.me/${wa}?text=${encodeURIComponent(message)}`; handoff.target = '_blank'; handoff.rel = 'noopener'; handoff.className = 'floor-plan-whatsapp'; handoff.textContent = 'Continue on WhatsApp (optional) ↗'; actions.append(handoff); }
           if (reservedDownloadWindow && !reservedDownloadWindow.closed) {
