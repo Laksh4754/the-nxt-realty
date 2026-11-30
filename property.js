@@ -101,14 +101,18 @@
       gateLabel.textContent = pendingResource.label;
       gateNote.textContent = '';
       root.querySelector('#floorPlanResultActions').replaceChildren();
-      gateForm.reset(); gateForm.querySelector('[type="submit"]').hidden = false; gate.showModal();
+      gateForm.reset(); gateForm.querySelector('[type="submit"]').hidden = false; gateForm.querySelector('[type="submit"]').textContent = 'Submit & access resource ↗'; gateForm.querySelector('[name="name"]').readOnly = false; gateForm.querySelector('[name="phone"]').readOnly = false; gate.showModal();
     }));
     root.querySelectorAll('.resource-access-btn').forEach(button => button.addEventListener('click', () => {
       pendingResource = { url: button.dataset.resourceUrl, label: button.dataset.resourceLabel || 'this resource' };
       gateLabel.textContent = pendingResource.label;
       gateNote.textContent = '';
+      root.querySelector('#floorPlanResultActions').replaceChildren();
       gateForm.reset();
       gateForm.querySelector('[type="submit"]').hidden = false;
+      gateForm.querySelector('[type="submit"]').textContent = 'Submit & access resource ↗';
+      gateForm.querySelector('[name="name"]').readOnly = false;
+      gateForm.querySelector('[name="phone"]').readOnly = false;
       gate.showModal();
     }));
     root.querySelector('.resource-gate-close')?.addEventListener('click', () => gate.close());
@@ -132,16 +136,30 @@
           // Reserve a browser window while the submit still has a user gesture.
           reservedDownloadWindow = window.open('about:blank', '_blank');
           const { data, error } = await db.functions.invoke('floor-plan-access', { body: { property_id: p.id, plan_path: pendingResource.path, configuration: pendingResource.configuration, name, phone, consent: true, idempotency_key: pendingResource.idempotencyKey } });
-          if (error || !data?.signed_url) throw error || new Error('The download link was not returned.');
+          if (error || !data?.signed_url) {
+            let message = error?.message || 'The download link was not returned.';
+            try { const response = error?.context; const body = response?.clone ? await response.clone().json() : null; if (body?.error) message = body.error; } catch { /* Keep the SDK message when no response body is available. */ }
+            if (/request has been saved/i.test(message)) {
+              gateForm.querySelector('[name="name"]').readOnly = true;
+              gateForm.querySelector('[name="phone"]').readOnly = true;
+              submit.textContent = 'Retry download';
+            }
+            throw new Error(message);
+          }
           const actions = root.querySelector('#floorPlanResultActions');
           const download = document.createElement('a'); download.href = data.signed_url; download.download = ''; download.rel = 'noopener'; download.className = 'floor-plan-download'; download.textContent = 'Download Floor Plan'; actions.append(download);
           if (wa) { const message = `Hello The NXT Realty, I requested the ${pendingResource.name} for ${pendingResource.configuration} at ${p.project_name || p.title || 'this project'}. Please share more details.`; const handoff = document.createElement('a'); handoff.href = `https://wa.me/${wa}?text=${encodeURIComponent(message)}`; handoff.target = '_blank'; handoff.rel = 'noopener'; handoff.className = 'floor-plan-whatsapp'; handoff.textContent = 'Continue on WhatsApp (optional) ↗'; actions.append(handoff); }
-          gateNote.textContent = 'Thank you. Your request is saved. Your download should begin automatically; use the backup button if it does not.';
           if (reservedDownloadWindow && !reservedDownloadWindow.closed) {
+            gateNote.textContent = 'Thank you. Your request is saved. Your download is opening; use the backup button if needed.';
             reservedDownloadWindow.location.href = data.signed_url;
             reservedDownloadWindow = null;
+          } else {
+            gateNote.textContent = 'Your request is saved, but this browser blocked the automatic download. Use the backup button below. You can refresh the link if it expires.';
           }
-          submit.hidden = true;
+          gateForm.querySelector('[name="name"]').readOnly = true;
+          gateForm.querySelector('[name="phone"]').readOnly = true;
+          submit.hidden = false;
+          submit.textContent = 'Refresh download link';
           return;
         }
         reservedDownloadWindow = window.open('about:blank', '_blank');
@@ -163,7 +181,7 @@
       } catch (error) {
         if (reservedDownloadWindow && !reservedDownloadWindow.closed) reservedDownloadWindow.close();
         console.error('Resource access lead failed', error);
-        gateNote.textContent = 'We could not save your details. Please try again; the resource has not been opened.';
+        gateNote.textContent = error?.message || 'We could not save your details. Please try again; the resource has not been opened.';
       } finally { submit.disabled = false; root.querySelector('.resource-gate-close').disabled = false; }
     });
   }
