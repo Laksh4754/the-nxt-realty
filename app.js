@@ -78,7 +78,7 @@ document.querySelector(".floating-wa")?.setAttribute(
 
   async function loadProperties() {
     if (db) {
-      const {data, error} = await db.from("properties").select("*").eq("status","published").order("featured",{ascending:false}).order("created_at",{ascending:false});
+      const {data, error} = await db.from("published_property_details").select("*").order("featured",{ascending:false}).order("created_at",{ascending:false});
       if (!error && data) { properties = data; render(properties); return; }
       console.error("Supabase property query failed.", error);
       properties = [];

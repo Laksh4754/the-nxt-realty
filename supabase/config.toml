@@ -1,0 +1,3 @@
+[functions.floor-plan-access]
+# Public visitor endpoint performs its own validation, rate limiting and idempotency checks.
+verify_jwt = false
