@@ -2,7 +2,7 @@
 
 Each configuration stores its original PDF in the private `floor-plan-private` bucket and its separately selected preview image in the public `property-images` bucket. Preview images are public; there is no automatic blur. Admins must choose a preview safe for public viewing and must not upload a confidential or original plan as the preview. Legacy project-level public floor-plan URLs are no longer rendered.
 
-Visitors submit name, mobile and consent. The `floor-plan-access` Edge Function validates the published listing and visible plan, applies per-IP and per-phone rate limits, records an idempotent lead, then returns a five-minute signed download URL. The browser reserves a tab on submit, attempts the download after success and retains a backup download button. WhatsApp is an optional click-to-chat handoff.
+Visitors submit name, mobile and consent. The `floor-plan-access` Edge Function validates the published listing and visible plan, rate-limits every signed-link request (including idempotent refreshes), records an idempotent lead, then returns a five-minute signed download URL. The rate-limit RPC serializes per-IP and per-phone updates so a phone-limit rejection does not consume the shared IP allowance. The browser reserves a tab on submit, attempts the download after success and retains a backup download button. WhatsApp is an optional click-to-chat handoff.
 
 ## Edge Function environment
 
