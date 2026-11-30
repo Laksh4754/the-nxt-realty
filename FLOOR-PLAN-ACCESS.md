@@ -15,11 +15,11 @@ The function requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` at runtime.
 1. Apply `20261129193952_private_floor_plan_storage.sql`. This is additive and preserves anonymous `SELECT` on `public.properties` so the currently deployed website keeps working. It creates the safe `published_property_details` view, private bucket, upload policies, idempotency index and rate-limit RPC.
 2. Apply `20261129193959_remove_property_images_public_select.sql`. It blocks object listing in `property-images`; the bucket remains public, so known image and preview URLs continue to load.
 3. Apply `20261129200000_floor_plan_rate_limit_atomicity.sql`. This additive update makes the IP and phone counters atomic and rate-limits idempotent signed-link refreshes.
-4. Confirm `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are available in the target project's Edge Function secrets, then deploy the updated `floor-plan-access` with `verify_jwt = false.
+4. Confirm `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are available in the target project's Edge Function secrets, then deploy the updated `floor-plan-access` with `verify_jwt = false`.
 5. Merge the approved website PR into `main`; this Vercel project currently deploys production from `main`. Confirm the new production deployment is Ready on `the-nxt-realty.vercel.app`. It reads listing data from `published_property_details`. Verify homepage listings, a property detail, existing images/previews, lead creation and signed PDF download.
 6. Only after those checks pass, manually apply `supabase/pending/20261130000000_restrict_anon_property_table_access.sql` using the Supabase migration workflow. This file is deliberately outside `supabase/migrations/`, so ordinary `supabase db push` cannot apply it prematurely. It removes anonymous direct access to `public.properties`; the website must already be using the view.
 
-The order is deliberate: applying the restrictive migration before the website switches can break the old listing query. Never apply step 5 until the deployed website is confirmed to use the view. Do not move this SQL into `supabase/migrations/` or run it as part of a bulk migration push before that verification.
+The order is deliberate: applying the restrictive migration before the website switches can break the old listing query. Never apply step 6 until the deployed website is confirmed to use the view. Do not move this SQL into `supabase/migrations/` or run it as part of a bulk migration push before that verification.
 
 ## Rollback
 
