@@ -33,8 +33,8 @@
     const row = document.createElement('div'); row.className = 'configuration-row';
     row.innerHTML = `<div class="configuration-fields"><label>Configuration<input data-k="label" value="${esc(c.label || '')}" placeholder="e.g. 2 BHK" required></label><label>Carpet area range<input data-k="area" value="${esc(c.area || '')}" placeholder="e.g. 609–733 sq.ft."></label><label>Starting price (INR)<input data-k="price" type="number" min="0" step="1" value="${esc(c.price ?? '')}" placeholder="e.g. 7768000"></label><label>Bedrooms<input data-k="bedrooms" type="number" min="0" step="1" value="${esc(c.bedrooms ?? '')}"></label><button type="button" class="secondary remove-config" aria-label="Remove configuration">Remove configuration</button></div><div class="configuration-plan-editor"><label>Original floor-plan PDF<input data-k="floor_plan_files" type="file" accept="application/pdf,.pdf"><small>Choose one PDF · maximum 10 MB. Originals stay private. Remove any listed plan before adding a replacement; removing it from the listing does not delete its file.</small></label><label>Preview image (public)<input data-k="floor_plan_preview" type="file" accept="image/jpeg,image/png,image/webp"><small>Choose one JPG, PNG or WebP image per configuration, maximum 8 MB. This image is public and visible to anyone. Do not upload a confidential or original floor plan here. Choose a new image to replace the current preview.</small></label><div class="saved-media-list" data-existing-plans></div></div>`;
     const existingPlans = Array.isArray(c.floor_plans) ? c.floor_plans : [];
-    row.dataset.legacyPlans = JSON.stringify(existingPlans.filter(plan => !plan || typeof plan.path !== 'string'));
-    existingPlans.filter(plan => plan && typeof plan.path === 'string').forEach(plan => savedPlanRow(row.querySelector('[data-existing-plans]'), plan));
+    row.dataset.legacyPlans = JSON.stringify(existingPlans.filter(plan => !plan || typeof plan.path !== 'string' || !/^floor-plans\/[A-Za-z0-9._/-]+\.pdf$/i.test(plan.path) || plan.path.includes('..')));
+    existingPlans.filter(plan => plan && typeof plan.path === 'string' && /^floor-plans\/[A-Za-z0-9._/-]+\.pdf$/i.test(plan.path) && !plan.path.includes('..')).forEach(plan => savedPlanRow(row.querySelector('[data-existing-plans]'), plan));
     row.querySelector('.remove-config').addEventListener('click', () => row.remove());
     $('#configurationRows').append(row);
   }
@@ -55,7 +55,7 @@
       if (previewFile) await validatePreviewImage(previewFile);
       if (previewFile && !plans.length && !files.length) throw new Error('Choose a private floor-plan PDF before uploading its public preview.');
       for (const file of files) {
-        if (file.type !== 'application/pdf' || !/\.pdf$/i.test(file.name)) throw new Error(`${file.name} is not a PDF.`);
+        if ((file.type && file.type !== 'application/pdf') || !/\.pdf$/i.test(file.name)) throw new Error(`${file.name} is not a PDF.`);
         if (file.size < 8 || file.size > 10 * 1024 * 1024) throw new Error(`${file.name} must be between 8 bytes and 10 MB.`);
         if (await file.slice(0, 5).text() !== '%PDF-') throw new Error(`${file.name} does not have a valid PDF header.`);
         const path = `floor-plans/${crypto.randomUUID()}.pdf`;
@@ -74,7 +74,7 @@
         if (!data?.publicUrl) throw new Error('The public preview URL could not be created.');
         plans.forEach(plan => { plan.thumbnail_url = data.publicUrl; });
       }
-      if (plans.some(plan => !plan.thumbnail_url)) throw new Error('Choose a public preview image for each floor-plan configuration before saving.');
+      if (files.length && plans.some(plan => !plan.thumbnail_url)) throw new Error('Choose a public preview image for each newly uploaded floor-plan PDF before saving.');
       let legacyPlans = [];
       try { legacyPlans = JSON.parse(row.dataset.legacyPlans || '[]'); } catch { legacyPlans = []; }
       configurations.push({ label, area: v('area') || null, price: v('price') ? Number(v('price')) : null, bedrooms: v('bedrooms') ? Number(v('bedrooms')) : null, floor_plans: [...legacyPlans, ...plans] });
@@ -89,6 +89,10 @@
       : file.type === 'image/png' ? starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
       : starts([0x52, 0x49, 0x46, 0x46]) && [0x57, 0x45, 0x42, 0x50].every((byte, index) => header[8 + index] === byte);
     if (!valid) throw new Error(`${file.name} does not match its declared image type.`);
+    const bitmap = await createImageBitmap(file);
+    const tooLarge = Math.max(bitmap.width, bitmap.height) > 1600;
+    bitmap.close();
+    if (tooLarge) throw new Error(`${file.name} must be no larger than 1600 pixels on its longest side. Use a reduced preview image, not the original floor plan.`);
   }
   function setConfigurations(items, legacy = {}) { $('#configurationRows').innerHTML = ''; const rows = Array.isArray(items) && items.length ? items : (legacy.property_type ? [{label:legacy.property_type, area:legacy.carpet_area ? `${legacy.carpet_area} ${legacy.area_unit || 'sq.ft.'}` : '', price:legacy.price, bedrooms:legacy.bedrooms}] : [{}]); rows.forEach(configRow); }
 
