@@ -54,10 +54,17 @@ Deno.serve(async (request: Request) => {
     const { data: property, error: propertyError } = await supabase.from("properties").select("id,project_name,title,locality,location,configurations").eq("id", propertyId).eq("status", "published").maybeSingle();
     if (propertyError || !property) return reply(404, { error: "This floor plan is unavailable." });
     const configs = Array.isArray(property.configurations) ? property.configurations : [];
-    const matchingConfig = configs.find((item: any) => item && item.label === configuration && Array.isArray(item.floor_plans) && item.floor_plans.some((plan: any) => plan && plan.type === "application/pdf" && plan.path === planPath && plan.visible !== false));
+    const matchingConfig = configs.find((item: any) => item && clean(item.label, 120) === configuration && Array.isArray(item.floor_plans) && item.floor_plans.some((plan: any) => plan && plan.type === "application/pdf" && plan.path === planPath && plan.visible !== false));
     if (!matchingConfig) return reply(404, { error: "This floor plan is unavailable." });
     const preferredLocation = property.locality || property.location || null;
     const leadMessage = `Requested ${clean(planPath.split("/").pop()?.replace(/\.pdf$/i, ""), 120)} for ${configuration} at listing ${propertyId}.`;
+
+    // Rate-limit every signing request, including idempotent replays.
+    const forwarded = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+    const ipHash = await keyedHash(serviceKey, `ip:${forwarded}`);
+    const phoneHash = await keyedHash(serviceKey, `phone:${normalizedPhone}`);
+    const { data: allowed, error: rateError } = await supabase.rpc("consume_floor_plan_rate_limit", { p_ip_hash: ipHash, p_phone_hash: phoneHash });
+    if (rateError || allowed !== true) return reply(rateError ? 503 : 429, { error: rateError ? "Service temporarily unavailable." : "Too many requests. Please try again later." });
 
     // A repeated client key may only replay the same lead request.
     const { data: prior, error: priorError } = await supabase.from("leads").select("id,name,phone,message,preferred_location").eq("idempotency_key", idempotencyKey).maybeSingle();
@@ -65,12 +72,6 @@ Deno.serve(async (request: Request) => {
     if (prior) {
       if (prior.name !== name || prior.phone !== normalizedPhone || prior.message !== leadMessage || prior.preferred_location !== preferredLocation) return reply(409, { error: "This request key was already used." });
     } else {
-      const forwarded = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-      const ipHash = await keyedHash(serviceKey, `ip:${forwarded}`);
-      const phoneHash = await keyedHash(serviceKey, `phone:${normalizedPhone}`);
-      const { data: allowed, error: rateError } = await supabase.rpc("consume_floor_plan_rate_limit", { p_ip_hash: ipHash, p_phone_hash: phoneHash });
-      if (rateError || allowed !== true) return reply(rateError ? 503 : 429, { error: rateError ? "Service temporarily unavailable." : "Too many requests. Please try again later." });
-
       const { error: insertError } = await supabase.from("leads").insert({ idempotency_key: idempotencyKey, name, phone: normalizedPhone, requirement: "Floor plan request", preferred_location: preferredLocation, message: leadMessage, source: "floor_plan_download", consent: true, status: "new" });
       if (insertError) {
         if (insertError.code !== "23505") return reply(503, { error: "Your request could not be saved. Please try again." });
@@ -79,7 +80,9 @@ Deno.serve(async (request: Request) => {
       }
     }
 
-    const { data: signed, error: signError } = await supabase.storage.from("floor-plan-private").createSignedUrl(planPath, 300, { download: true });
+    const rawDownloadName = clean(planPath.split("/").pop()?.replace(/\\.pdf$/i, ""), 120);
+    const downloadBase = rawDownloadName.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "floor-plan";
+    const { data: signed, error: signError } = await supabase.storage.from("floor-plan-private").createSignedUrl(planPath, 300, { download: `${downloadBase}.pdf` });
     if (signError || !signed?.signedUrl) return reply(503, { error: "The download is temporarily unavailable. Your request has been saved; try the backup button shortly." });
     return reply(200, { signed_url: signed.signedUrl, expires_in: 300 });
   } catch {
