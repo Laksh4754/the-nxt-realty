@@ -4,6 +4,9 @@
   const db = ready ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
   const id = new URLSearchParams(location.search).get('id');
   const root = document.querySelector('#propertyDetail');
+  const robotsMeta = document.querySelector('meta[name="robots"]');
+  // Keep the page out of search until a published listing is confirmed.
+  if (robotsMeta) robotsMeta.setAttribute('content', 'noindex,follow');
   const wa = (cfg.WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const year = document.querySelector('#year');
   if (year) year.textContent = new Date().getFullYear();
@@ -85,6 +88,10 @@
     setMeta('meta[property="og:description"]', 'content', pageDescription);
     setMeta('meta[property="og:url"]', 'content', canonicalHref);
     setMeta('meta[property="og:type"]', 'content', 'article');
+    setMeta('meta[name="twitter:card"]', 'content', 'summary_large_image');
+    setMeta('meta[name="twitter:title"]', 'content', document.title);
+    setMeta('meta[name="twitter:description"]', 'content', pageDescription);
+    if (images[0]) setMeta('meta[name="twitter:image"]', 'content', images[0]);
     if (images[0]) setMeta('meta[property="og:image"]', 'content', images[0]);
     const oldSchema = document.getElementById('nxt-property-schema');
     if (oldSchema) oldSchema.remove();
@@ -219,11 +226,12 @@
   }
 
   async function load() {
-    if (!id) { document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow'); root.textContent = 'No property was selected.'; return; }
+    if (!id) { root.textContent = 'No property was selected.'; return; }
     if (!db) { root.textContent = 'Project details are temporarily unavailable. Please contact The NXT Realty.'; return; }
     try {
       const { data: p, error } = await db.from('published_property_details').select('*').eq('id', id).eq('status', 'published').single();
-      if (error || !p) { document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow'); root.textContent = 'This project is unavailable or has been removed.'; return; }
+      if (error || !p) { root.textContent = 'This project is unavailable or has been removed.'; return; }
+      if (robotsMeta) robotsMeta.setAttribute('content', 'index,follow');
       render(p);
     } catch (e) { console.error('Project load failed', e); root.textContent = 'We could not load this project. Please try again later.'; }
   }
