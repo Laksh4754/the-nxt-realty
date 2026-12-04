@@ -68,7 +68,7 @@
     const propertyName = p.project_name || p.title || 'Property';
     const propertyLocation = p.locality || p.location || 'Mumbai Metropolitan Region';
     document.title = `${propertyName} in ${propertyLocation} | The NXT Realty`;
-    const canonical = new URL('property.html', location.origin);
+    const canonical = new URL('https://the-nxt-realty.vercel.app/property.html');
     canonical.searchParams.set('id', String(p.id));
     const canonicalHref = canonical.href;
     const setMeta = (selector, attribute, value) => {
