@@ -40,3 +40,4 @@
 .resource-gate-note{min-height:16px;margin:0;font-size:11px;line-height:1.5;color:var(--navy)}
 .resource-gate-fallback{display:inline-block;margin-top:8px;color:#8d6d37;font-weight:700}
 @media(max-width:520px){.resource-gate-form{padding:25px 20px}.resource-gate-form h2{font-size:26px}}
+\n/* Brokerage identity disclosure: visible, readable and consistent across pages. */\n.brokerage-disclosure{margin:18px 0 0;padding:14px 16px;border-left:3px solid var(--gold);background:#f7f5f0;color:#465064;font-size:12px;line-height:1.7}\n.brokerage-disclosure strong{color:var(--navy)}\n.brokerage-disclosure span{display:block;margin-top:5px}\n.property-brokerage-disclosure{margin:22px 0 28px}\n
