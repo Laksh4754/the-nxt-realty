@@ -20,7 +20,8 @@ This change is a review-only follow-up to PR #10. The owner confirms that The NX
 
 ## Google Ads suspension handling
 
-- The existing Google Ads appeal remains pending. Do not submit a duplicate appeal or create another Ads account while it is under review.
+- Google's first appeal was unsuccessful. The 3 December 2026 response states that the account remains suspended for "Unacceptable business practices" and invites another appeal with detailed information and additional information not included in the first appeal.
+- Do not create another Google Ads account while this account is suspended; Google's response warns that a new account may also be suspended.
 - This PR is website transparency work only. It does not guarantee reinstatement and does not change the Google Ads account.
 - Do not launch ads until account reinstatement, billing/account eligibility, destination review, conversion tracking, and project-specific advertising permissions are verified.
 
