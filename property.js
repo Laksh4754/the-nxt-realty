@@ -68,6 +68,36 @@
     const propertyName = p.project_name || p.title || 'Property';
     const propertyLocation = p.locality || p.location || 'Mumbai Metropolitan Region';
     document.title = `${propertyName} in ${propertyLocation} | The NXT Realty`;
+    const canonical = new URL('property.html', location.origin);
+    canonical.searchParams.set('id', String(p.id));
+    const canonicalHref = canonical.href;
+    const setMeta = (selector, attribute, value) => {
+      let node = document.head.querySelector(selector);
+      if (!node) { node = document.createElement('meta'); document.head.append(node); }
+      node.setAttribute(attribute, value);
+    };
+    const pageDescription = `${propertyName} in ${propertyLocation}. ${heroSummary(p.description)} Contact The NXT Realty for current availability and a site visit.`.slice(0, 320);
+    let canonicalNode = document.head.querySelector('link[rel="canonical"]');
+    if (!canonicalNode) { canonicalNode = document.createElement('link'); canonicalNode.rel = 'canonical'; document.head.append(canonicalNode); }
+    canonicalNode.href = canonicalHref;
+    setMeta('meta[name="description"]', 'content', pageDescription);
+    setMeta('meta[property="og:title"]', 'content', document.title);
+    setMeta('meta[property="og:description"]', 'content', pageDescription);
+    setMeta('meta[property="og:url"]', 'content', canonicalHref);
+    setMeta('meta[property="og:type"]', 'content', 'article');
+    if (images[0]) setMeta('meta[property="og:image"]', 'content', images[0]);
+    const oldSchema = document.getElementById('nxt-property-schema');
+    if (oldSchema) oldSchema.remove();
+    const schema = {
+      '@context': 'https://schema.org', '@type': 'WebPage',
+      name: document.title, description: pageDescription, url: canonicalHref,
+      about: { '@type': 'Thing', name: propertyName, description: String(p.description || pageDescription).slice(0, 1000) },
+      ...(images[0] ? { primaryImageOfPage: { '@type': 'ImageObject', url: images[0] } } : {}),
+      ...(p.locality || p.location ? { contentLocation: { '@type': 'Place', name: propertyLocation, address: { '@type': 'PostalAddress', addressLocality: propertyLocation, addressRegion: 'Maharashtra', addressCountry: 'IN' } } } : {})
+    };
+    const schemaNode = document.createElement('script');
+    schemaNode.type = 'application/ld+json'; schemaNode.id = 'nxt-property-schema';
+    schemaNode.textContent = JSON.stringify(schema); document.head.append(schemaNode);
     const meta = document.querySelector('meta[name="description"]');
     if (meta) {
       const summary = heroSummary(p.description);
@@ -188,11 +218,11 @@
   }
 
   async function load() {
-    if (!id) { root.textContent = 'No property was selected.'; return; }
+    if (!id) { document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow'); root.textContent = 'No property was selected.'; return; }
     if (!db) { root.textContent = 'Project details are temporarily unavailable. Please contact The NXT Realty.'; return; }
     try {
       const { data: p, error } = await db.from('published_property_details').select('*').eq('id', id).eq('status', 'published').single();
-      if (error || !p) { root.textContent = 'This project is unavailable or has been removed.'; return; }
+      if (error || !p) { document.querySelector('meta[name="robots"]')?.setAttribute('content', 'noindex,follow'); root.textContent = 'This project is unavailable or has been removed.'; return; }
       render(p);
     } catch (e) { console.error('Project load failed', e); root.textContent = 'We could not load this project. Please try again later.'; }
   }
