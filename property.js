@@ -4,6 +4,9 @@
   const db = ready ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
   const id = new URLSearchParams(location.search).get('id');
   const root = document.querySelector('#propertyDetail');
+  const robotsMeta = document.querySelector('meta[name="robots"]');
+  // Keep the page out of search until a published listing is confirmed.
+  if (robotsMeta) robotsMeta.setAttribute('content', 'noindex,follow');
   const wa = (cfg.WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const year = document.querySelector('#year');
   if (year) year.textContent = new Date().getFullYear();
@@ -68,6 +71,40 @@
     const propertyName = p.project_name || p.title || 'Property';
     const propertyLocation = p.locality || p.location || 'Mumbai Metropolitan Region';
     document.title = `${propertyName} in ${propertyLocation} | The NXT Realty`;
+    const canonical = new URL('https://the-nxt-realty.vercel.app/property.html');
+    canonical.searchParams.set('id', String(p.id));
+    const canonicalHref = canonical.href;
+    const setMeta = (selector, attribute, value) => {
+      let node = document.head.querySelector(selector);
+      if (!node) { node = document.createElement('meta'); document.head.append(node); }
+      node.setAttribute(attribute, value);
+    };
+    const pageDescription = `${propertyName} in ${propertyLocation}. ${heroSummary(p.description)} Contact The NXT Realty for current availability and a site visit.`.slice(0, 320);
+    let canonicalNode = document.head.querySelector('link[rel="canonical"]');
+    if (!canonicalNode) { canonicalNode = document.createElement('link'); canonicalNode.rel = 'canonical'; document.head.append(canonicalNode); }
+    canonicalNode.href = canonicalHref;
+    setMeta('meta[name="description"]', 'content', pageDescription);
+    setMeta('meta[property="og:title"]', 'content', document.title);
+    setMeta('meta[property="og:description"]', 'content', pageDescription);
+    setMeta('meta[property="og:url"]', 'content', canonicalHref);
+    setMeta('meta[property="og:type"]', 'content', 'article');
+    setMeta('meta[name="twitter:card"]', 'content', 'summary_large_image');
+    setMeta('meta[name="twitter:title"]', 'content', document.title);
+    setMeta('meta[name="twitter:description"]', 'content', pageDescription);
+    if (images[0]) setMeta('meta[name="twitter:image"]', 'content', images[0]);
+    if (images[0]) setMeta('meta[property="og:image"]', 'content', images[0]);
+    const oldSchema = document.getElementById('nxt-property-schema');
+    if (oldSchema) oldSchema.remove();
+    const schema = {
+      '@context': 'https://schema.org', '@type': 'WebPage',
+      name: document.title, description: pageDescription, url: canonicalHref,
+      about: { '@type': 'Thing', name: propertyName, description: String(p.description || pageDescription).slice(0, 1000) },
+      ...(images[0] ? { primaryImageOfPage: { '@type': 'ImageObject', url: images[0] } } : {}),
+      ...(p.locality || p.location ? { contentLocation: { '@type': 'Place', name: propertyLocation, address: { '@type': 'PostalAddress', addressLocality: propertyLocation, addressRegion: 'Maharashtra', addressCountry: 'IN' } } } : {})
+    };
+    const schemaNode = document.createElement('script');
+    schemaNode.type = 'application/ld+json'; schemaNode.id = 'nxt-property-schema';
+    schemaNode.textContent = JSON.stringify(schema); document.head.append(schemaNode);
     const meta = document.querySelector('meta[name="description"]');
     if (meta) {
       const summary = heroSummary(p.description);
@@ -193,6 +230,7 @@
     try {
       const { data: p, error } = await db.from('published_property_details').select('*').eq('id', id).eq('status', 'published').single();
       if (error || !p) { root.textContent = 'This project is unavailable or has been removed.'; return; }
+      if (robotsMeta) robotsMeta.setAttribute('content', 'index,follow');
       render(p);
     } catch (e) { console.error('Project load failed', e); root.textContent = 'We could not load this project. Please try again later.'; }
   }
