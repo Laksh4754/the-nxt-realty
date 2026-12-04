@@ -1,6 +1,6 @@
 # Brokerage transparency and Google Ads policy remediation
 
-This change is a review-only follow-up to PR #10. It is based on the owner's confirmation that The NXT Realty operates as an independent brokerage, that project marketing permissions have been discussed verbally, and that the current website's brokerage disclosure was uncertain.
+This change is a review-only follow-up to PR #10. The owner confirms that The NXT Realty operates as an independent brokerage and already has permission from the respective builders/developers to market the listings currently published on the website. The existing website's brokerage disclosure was uncertain.
 
 ## Changes in this branch
 
@@ -9,14 +9,14 @@ This change is a review-only follow-up to PR #10. It is based on the owner's con
 - Explain in the privacy policy that an enquiry may be coordinated with the relevant developer or sales representative to respond to the user's request.
 - Add a restrained, visible disclosure style consistent with the existing site.
 
-## Important limits and required owner checks
+## Important limits and owner checks
 
-- Verbal permission is not described as a written agreement, official partnership, channel-partner appointment, exclusivity, or developer affiliation.
-- These website disclosures do not establish that any particular project may legally be advertised. Before paid promotion, obtain and retain written project-specific permission from the developer or an authorised representative, including permitted use of project images and marketing material.
+- The NXT Realty's permission to market the currently listed projects is based on the owner's confirmation. This checklist does not impose a written-agreement requirement as a condition of advertising.
+- Keep each listing within the scope of the permission already granted. If the project, campaign channel, creative assets or marketing arrangement changes, confirm that the existing permission covers the change.
+- Be prepared to explain the genuine brokerage relationship and identify the relevant developer/contact if Google requests clarification. Do not describe The NXT Realty as the developer, owner, official project website, authorised channel partner or exclusive partner unless that specific status is accurate.
 - Verify each advertised project's developer identity, current price/availability, configuration, possession claims, project RERA details and any applicable agent-registration/advertising requirements against authoritative records.
-- Do not claim The NXT Realty is a developer, owner, official project website, authorised channel partner or exclusive partner unless the exact claim is documented and current.
 - Confirm the actual enquiry-routing process and update the privacy policy to match who receives lead details, service providers, retention, and the correct privacy contact. The existing privacy policy remains a draft requiring owner/legal review.
-- No RERA registration number, business legal entity, office address, email, written agreement, or developer endorsement has been invented.
+- No RERA registration number, business legal entity, office address, email or developer endorsement has been invented.
 
 ## Google Ads suspension handling
 
