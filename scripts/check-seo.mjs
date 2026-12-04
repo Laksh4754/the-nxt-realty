@@ -15,6 +15,7 @@ const orgSchema = home.match(/<script type="application\/ld\+json" id="nxt-organ
 assert.ok(orgSchema, 'homepage RealEstateAgent JSON-LD is required');
 assert.equal(JSON.parse(orgSchema[1])['@type'], 'RealEstateAgent', 'homepage schema must be valid JSON-LD');
 assert.match(property, /rel="canonical"/, 'property template needs a canonical placeholder');
+assert.match(propertyJs, /new URL\('https:\/\/the-nxt-realty\.vercel\.app\/property\.html'\)/, 'published property pages must use the selected production canonical host, including on Vercel previews');
 assert.match(propertyJs, /canonical\.searchParams\.set\('id'/, 'published property pages must set a unique canonical URL');
 assert.match(propertyJs, /nxt-property-schema/, 'property page must generate structured data after a published listing loads');
 assert.match(propertyJs, /noindex,follow/, 'missing or unavailable listings must be noindexed');
