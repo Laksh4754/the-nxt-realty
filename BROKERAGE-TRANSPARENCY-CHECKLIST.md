@@ -15,7 +15,8 @@ This change is a review-only follow-up to PR #10. The owner confirms that The NX
 - Keep each listing within the scope of the permission already granted. If the project, campaign channel, creative assets or marketing arrangement changes, confirm that the existing permission covers the change.
 - Be prepared to explain the genuine brokerage relationship and identify the relevant developer/contact if Google requests clarification. Do not describe The NXT Realty as the developer, owner, official project website, authorised channel partner or exclusive partner unless that specific status is accurate.
 - Verify each advertised project's developer identity, current price/availability, configuration, possession claims, project RERA details and any applicable agent-registration/advertising requirements against authoritative records.
-- Confirm the actual enquiry-routing process and update the privacy policy to match who receives lead details, service providers, retention, and the correct privacy contact. The existing privacy policy remains a draft requiring owner/legal review.
+- The privacy policy now describes the enquiry fields, project-enquiry coordination, configured Supabase/Vercel services, WhatsApp handoff and the actual optional analytics event fields. Its analytics wording deliberately does not call session-based events anonymous.
+- Before release, the owner must verify that day-to-day access controls, enquiry sharing, retention/deletion handling and the listed service providers match actual operations. Keep a working privacy contact available and respond to access/correction/deletion requests.
 - No RERA registration number, business legal entity, office address, email or developer endorsement has been invented.
 
 ## Google Ads suspension handling
